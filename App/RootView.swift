@@ -1,42 +1,44 @@
 import SwiftUI
 import DeclaredAgeRange
 
-/// App root that gates all content behind an age check and then authentication.
-///
-/// First the Declared Age Range check (iOS 26+) blocks users under 13. Then,
-/// when no user is signed in, only the sign-in screen is shown and reachable —
-/// the main `TabView` (Home, Drawings, Friends, Profile) is never constructed,
-/// so those screens can't load with a nil UID and surface errors (e.g. the
-/// Friends tab). Once signed in, the tabs appear.
+/// Requires a shared age range of 13 or older before starting the signed-in experience.
 struct RootView: View {
-    @StateObject private var auth = AuthService.shared
-    @StateObject private var signInViewModel = ProfileViewModel()
-    @StateObject private var ageGate = AgeGate()
+    @State private var ageGate = AgeGate()
+    @State private var ageCheckAttempt = 0
     @Environment(\.requestAgeRange) private var requestAgeRange
 
     var body: some View {
-        Group {
+        ZStack {
             switch ageGate.status {
             case .blocked:
                 UnderageBlockedView()
-            case .checking:
+            case .unverified:
+                UnderageBlockedView {
+                    ageCheckAttempt += 1
+                }
+            case .pending, .checking:
                 ZStack {
                     HomeBackground()
                         .ignoresSafeArea()
                     ProgressView()
                 }
             case .allowed:
-                authGatedContent
+                AuthenticationGateView()
             }
         }
-        .task {
-            // Ask the system for the declared age range before showing content.
-            await ageGate.verify(using: requestAgeRange)
+        .task(id: ageCheckAttempt) {
+            await ageGate.verify { minimumAge in
+                try await requestAgeRange(ageGates: minimumAge)
+            }
         }
     }
+}
 
-    @ViewBuilder
-    private var authGatedContent: some View {
+private struct AuthenticationGateView: View {
+    @StateObject private var auth = AuthService.shared
+    @StateObject private var signInViewModel = ProfileViewModel()
+
+    var body: some View {
         if auth.isRestoringSession {
             // Hold on a neutral screen while Firebase restores any persisted
             // session, so we don't flash the sign-in screen for a user who

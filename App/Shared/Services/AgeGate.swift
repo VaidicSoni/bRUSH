@@ -1,77 +1,49 @@
-import Foundation
-import Combine
 import DeclaredAgeRange
+import Observation
 
-/// Age-gates the app using Apple's Declared Age Range API (iOS 26+).
-///
-/// On first launch it asks the system for the user's declared age range against
-/// a 13+ threshold. If the user (or their guardian) has declared an age below
-/// 13, the app is blocked. If the user declines to share, or the device/account
-/// is ineligible to provide a range, we fail open and rely on the Terms/EULA
-/// (which state the 13+ requirement) — the choice made for this app.
-///
-/// A successful check is cached so we don't re-prompt on every launch.
+/// Requires a shared age range of 13 or older before the app can open.
 @MainActor
-final class AgeGate: ObservableObject {
+@Observable
+final class AgeGate {
     enum Status {
+        case pending
         case checking
         case allowed
         case blocked
+        case unverified
     }
 
-    @Published private(set) var status: Status = .checking
+    private(set) var status: Status = .pending
+    private static let minimumAge = 13
 
-    /// Minimum age required to use the app (COPPA-aligned).
-    private let minimumAge = 13
-    private static let passedKey = "ageGatePassed"
-
-    init() {
-        // In Debug or simulator builds, skip age blocking entirely so demos and
-        // development aren't gated by the Declared Age Range prompt.
-        #if DEBUG || targetEnvironment(simulator)
-        status = .allowed
-        return
-        #else
-        // Skip the prompt if a prior launch already cleared the gate.
-        if UserDefaults.standard.bool(forKey: Self.passedKey) {
-            status = .allowed
-        }
-        #endif
-    }
-
-    /// Runs the declared-age-range check. Safe to call repeatedly; it no-ops once
-    /// the gate has been cleared.
-    func verify(using request: DeclaredAgeRangeAction) async {
-        #if DEBUG || targetEnvironment(simulator)
-        // Age blocking is disabled for Debug/simulator builds.
-        return
-        #else
-        guard status != .allowed else { return }
+    func verify(using request: (Int) async throws -> AgeRangeService.Response) async {
+        guard status == .pending || status == .unverified else { return }
+        status = .checking
 
         do {
-            let response = try await request(ageGates: minimumAge)
+            let response = try await request(Self.minimumAge)
+            try Task.checkCancellation()
             switch response {
-            case .declinedSharing:
-                // User declined to share — rely on the Terms/EULA. Fail open.
-                allow()
             case .sharing(let range):
-                // The system buckets the user relative to the 13 gate. If the
-                // declared range is entirely below 13, block; otherwise allow.
-                if let upperBound = range.upperBound, upperBound < minimumAge {
-                    status = .blocked
-                } else {
-                    allow()
-                }
+                status = Self.status(forLowerBound: range.lowerBound, upperBound: range.upperBound)
+            case .declinedSharing:
+                status = .unverified
+            @unknown default:
+                status = .unverified
             }
         } catch {
-            // API unavailable or account ineligible to provide a range. Fail open.
-            allow()
+            status = .unverified
         }
-        #endif
     }
 
-    private func allow() {
-        UserDefaults.standard.set(true, forKey: Self.passedKey)
-        status = .allowed
+    static func status(forLowerBound lowerBound: Int?, upperBound: Int?) -> Status {
+        if let upperBound, upperBound < minimumAge {
+            return .blocked
+        }
+        // Regional age ranges can differ from the requested threshold.
+        if let lowerBound, lowerBound >= minimumAge {
+            return .allowed
+        }
+        return .unverified
     }
 }
