@@ -15,6 +15,7 @@ struct FeedItem: Identifiable {
     var didGiveBronze: Bool = false
     
     let date: String
+    let isReviewSample: Bool
     let createdAt: Date?
     
     let lastName: String

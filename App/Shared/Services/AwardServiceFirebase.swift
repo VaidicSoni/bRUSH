@@ -82,28 +82,12 @@ final class AwardServiceFirebase {
                 "bronzeUsed": bronzeUsed
             ], forDocument: usageRef, merge: true)
 
-            // Update award doc for this post owner
-            let awardSnapshot = try? transaction.getDocument(awardRef)
-
-            var gold  = awardSnapshot?.get("gold") as? Bool ?? false
-            var silver = awardSnapshot?.get("silver") as? Bool ?? false
-            var bronze = awardSnapshot?.get("bronze") as? Bool ?? false
-
-            // Only one medal active per post (for each users award doc)
-            switch type {
-            case .gold:
-                gold = true; silver = false; bronze = false
-            case .silver:
-                silver = true; gold = false; bronze = false
-            case .bronze:
-                bronze = true; gold = false; silver = false
-            }
-
+            // Each giver has one active medal per post.
             transaction.setData([
                 "giverUid": giverUid,
-                "gold": gold,
-                "silver": silver,
-                "bronze": bronze,
+                "gold": type == .gold,
+                "silver": type == .silver,
+                "bronze": type == .bronze,
                 "updatedAt": FieldValue.serverTimestamp()
             ], forDocument: awardRef, merge: true)
 

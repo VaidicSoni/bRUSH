@@ -37,6 +37,21 @@ struct CachedAsyncImage<Content: View>: View {
 
 /// Shared, cache-backed networking for feed images.
 enum ImageCache {
+    static func data(from url: URL) async throws -> Data {
+        if url.isFileURL {
+            let name = url.deletingPathExtension().lastPathComponent
+            guard name.hasPrefix("review-"),
+                  let resource = Bundle.main.url(forResource: name, withExtension: "jpg"),
+                  resource == url else {
+                throw URLError(.unsupportedURL)
+            }
+            return try Data(contentsOf: resource)
+        }
+        let request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad)
+        let (data, _) = try await session.data(for: request)
+        return data
+    }
+
     /// 64 MB in memory, 512 MB on disk — comfortably holds a day's feed of
     /// full-screen drawings without re-downloading on scroll.
     static let session: URLSession = {
@@ -75,8 +90,7 @@ private struct ManualCachedAsyncImage<Content: View>: View {
         if case .success = phase { phase = .empty }
 
         do {
-            let request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad)
-            let (data, _) = try await ImageCache.session.data(for: request)
+            let data = try await ImageCache.data(from: url)
             guard !Task.isCancelled else { return }
             if let uiImage = UIImage(data: data) {
                 withTransaction(transaction) {

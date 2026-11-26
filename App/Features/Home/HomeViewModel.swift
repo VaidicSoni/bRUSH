@@ -15,6 +15,14 @@ final class HomeViewModel: ObservableObject {
 
     private let db = Firestore.firestore()
 
+    private enum ReviewDrawing: String {
+        case kite, fox, cactus
+
+        var url: URL? {
+            Bundle.main.url(forResource: "review-\(rawValue)", withExtension: "jpg")
+        }
+    }
+
     func loadDailyPrompt() async {
         do {
             let snapshot = try await db.collection("prompts").document("daily").getDocument()
@@ -138,15 +146,19 @@ final class HomeViewModel: ObservableObject {
             formatter.dateFormat = "MM/dd/yy"
             let todayString = formatter.string(from: Date())
 
+            // The App Review account has persistent examples from its demo friends.
+            let currentProfile = try? await db.collection("users").document(currentUID).getDocument()
+            let reviewDrawings = currentProfile?.get("reviewSampleDrawings") as? [String: String] ?? [:]
             var allFeedItems: [FeedItem] = []
 
             // 3️⃣ Fetch dailyFeed doc for each user (no subcollection)
             for uid in userAndFriends {
                 let docSnapshot = try await db.collection("dailyFeed").document(uid).getDocument()
-                
-                if let data = docSnapshot.data(),
-                   let date = data["date"] as? String,
-                   date == todayString {
+                let dailyDrawing = docSnapshot.get("date") as? String == todayString ? docSnapshot.data() : nil
+                let reviewImageURL = reviewDrawings[uid].flatMap(ReviewDrawing.init(rawValue:))?.url
+                let reviewDrawing = reviewImageURL.map { ["imageURL": $0.absoluteString] as [String: Any] }
+
+                if let data = dailyDrawing ?? reviewDrawing {
                     
                     let userDocSnapshot = try await db.collection("users").document(uid).getDocument()
                     let userData = userDocSnapshot.data()
@@ -189,7 +201,8 @@ final class HomeViewModel: ObservableObject {
                         didGiveGold: false,
                         didGiveSilver: false,
                         didGiveBronze: false,
-                        date: date,
+                        date: todayString,
+                        isReviewSample: dailyDrawing == nil,
                         createdAt: (data["createdAt"] as? Timestamp)?.dateValue(),
                         lastName: lastName,
                         email: email,

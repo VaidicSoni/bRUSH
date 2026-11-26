@@ -142,7 +142,7 @@ struct UserFeedItemView: View {
                         }
 
                     VStack {
-                        Text(prompt)
+                        (item.isReviewSample ? Text("Sample Drawing") : Text(prompt))
                             .font(.system(size: 16, weight: .semibold))
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 12)
@@ -302,7 +302,7 @@ struct UserFeedItemView: View {
         }
 
         do {
-            let (data, _) = try await URLSession.shared.data(from: url)
+            let data = try await ImageCache.data(from: url)
             if Task.isCancelled { return nil }
             return UIImage(data: data)
         } catch {
@@ -555,7 +555,7 @@ struct ShareSheetLoaderView: View {
     private func loadImage() async {
         guard let url = URL(string: item.imageURL) else { isLoading = false; return }
         do {
-            let (data, _) = try await URLSession.shared.data(from: url)
+            let data = try await ImageCache.data(from: url)
             if let uiImage = UIImage(data: data) { image = uiImage }
         } catch { print(error) }
         isLoading = false
