@@ -44,11 +44,13 @@ class FriendsViewModel: ObservableObject {
     
     // MARK: - Async Data Loading
     
-    func refreshAllData() async {
+    /// - Parameter reloadProfiles: Re-fetch friend profiles even when the friend list is
+    ///   unchanged, so avatar/name edits show up. Used by explicit pull-to-refresh only.
+    func refreshAllData(reloadProfiles: Bool = false) async {
         // Run profile and friends fetch in parallel
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await self.loadMyProfileData() }
-            group.addTask { await self.refreshFriends() }
+            group.addTask { await self.refreshFriends(reloadProfiles: reloadProfiles) }
             group.addTask { await self.refreshIncoming() }
         }
         
@@ -69,7 +71,7 @@ class FriendsViewModel: ObservableObject {
         }
     }
     
-    func refreshFriends() async {
+    func refreshFriends(reloadProfiles: Bool = false) async {
         guard let me = meUid else {
             self.friendIds = []
             self.friends = []
@@ -84,7 +86,7 @@ class FriendsViewModel: ObservableObject {
             let newIds = Set(snap.documents.map { $0.documentID })
             
             // Always hydrate if the list is empty (first load) or if IDs changed
-            if newIds != self.friendIds || self.friends.isEmpty {
+            if reloadProfiles || newIds != self.friendIds || self.friends.isEmpty {
                 self.friendIds = newIds
                 await hydrateFriendsFromIds()
             }

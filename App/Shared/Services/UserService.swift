@@ -246,14 +246,15 @@ final class UserService {
         let displayName = data["displayName"] as? String ?? ""
         let email = data["email"] as? String ?? ""
         
-        let avatarType = data["avatarType"] as? String ?? "personal"
-        let avatarBackground = data["avatarBackground"] as? String
-        let avatarBody = data["avatarBody"] as? String
+        let avatar = StoredAvatarFields(firestore: data)
+        let avatarType = avatar.avatarType
+        let avatarBackground = avatar.background
+        let avatarBody = avatar.body
         let avatarFace = data["avatarFace"] as? String
         let avatarShirt = data["avatarShirt"] as? String
-        let avatarEyes = data["avatarEyes"] as? String
-        let avatarMouth = data["avatarMouth"] as? String
-        let avatarHair = data["avatarHair"] as? String
+        let avatarEyes = avatar.eyes
+        let avatarMouth = avatar.mouth
+        let avatarHair = avatar.hair
         let avatarFacialHair = data["avatarFacialHair"] as? String
         
         let goldMedalsAccumulated = data["goldMedalsAccumulated"] as? Int ?? 0

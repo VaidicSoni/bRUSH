@@ -168,14 +168,15 @@ final class HomeViewModel: ObservableObject {
                     
                     let lastName = userData?["lastName"] as? String ?? ""
                     let email = userData?["email"] as? String ?? ""
-                    let avatarType = userData?["avatarType"] as? String ?? "personal"
-                    let avatarBackground = userData?["avatarBackground"] as? String
+                    let avatar = StoredAvatarFields(firestore: userData ?? [:])
+                    let avatarType = avatar.avatarType
+                    let avatarBackground = avatar.background
                     let avatarFace = userData?["avatarFace"] as? String
-                    let avatarBody = userData?["avatarBody"] as? String
+                    let avatarBody = avatar.body
                     let avatarShirt = userData?["avatarShirt"] as? String
-                    let avatarEyes = userData?["avatarEyes"] as? String
-                    let avatarMouth = userData?["avatarMouth"] as? String
-                    let avatarHair = userData?["avatarHair"] as? String
+                    let avatarEyes = avatar.eyes
+                    let avatarMouth = avatar.mouth
+                    let avatarHair = avatar.hair
                     let avatarFacialHair = userData?["avatarFacialHair"] as? String
                     
                     let goldMedalsAccumulated = userData?["goldMedalsAccumulated"] as? Int ?? 0
