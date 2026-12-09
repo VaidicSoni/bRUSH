@@ -49,6 +49,11 @@ struct HomeView: View {
 
     @State private var hasUnreadNotifications: Bool = false
 
+    // Pull-to-refresh is capped to keep Firestore reads in check.
+    @State private var refreshLimiter = RefreshRateLimiter(limit: 3, per: 60)
+    @State private var refreshLimitMessage: String?
+    @State private var refreshLimitToastTask: Task<Void, Never>?
+
     private var safeAreaInsets: UIEdgeInsets {
         let keyWindow = UIApplication.shared.connectedScenes
             .compactMap { ($0 as? UIWindowScene)?.keyWindow }
@@ -173,8 +178,13 @@ struct HomeView: View {
                                     }
                                     .refreshable {
                                         guard !viewModel.isLoadingFeed else { return }
+                                        if case .limited(let retryAfter) = refreshLimiter.attempt() {
+                                            showRefreshLimitToast(retryAfter: retryAfter)
+                                            return
+                                        }
                                         isRefreshing = true
                                         await reloadFeed(showOverlay: false)
+                                        await syncMedalUsageFromBackend()
                                         isRefreshing = false
                                         hasInitialLoadCompleted = true
                                     }
@@ -282,6 +292,20 @@ struct HomeView: View {
                     .frame(maxHeight: .infinity, alignment: .top)
                     .ignoresSafeArea(edges: .top)
                     .zIndex(3)
+
+                    if let refreshLimitMessage {
+                        Label(refreshLimitMessage, systemImage: "hourglass")
+                            .font(.subheadline.weight(.medium))
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .glassEffect(.regular)
+                            .padding(.top, safeAreaInsetsTop() + 52)
+                            .frame(maxHeight: .infinity, alignment: .top)
+                            .ignoresSafeArea(edges: .top)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                            .zIndex(4)
+                            .allowsHitTesting(false)
+                    }
 
                     if (viewModel.isLoadingFeed && isInitialLoading) || isReloadingWithOverlay {
                         VStack {
@@ -474,6 +498,19 @@ struct HomeView: View {
         }
     }
 
+
+    private func showRefreshLimitToast(retryAfter: TimeInterval) {
+        let seconds = max(1, Int(retryAfter.rounded(.up)))
+        refreshLimitToastTask?.cancel()
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
+            refreshLimitMessage = "You're up to date. Refresh again in \(seconds)s"
+        }
+        refreshLimitToastTask = Task {
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.3)) { refreshLimitMessage = nil }
+        }
+    }
 
     private func syncMedalUsageFromBackend() async {
         let usage = await AwardServiceFirebase.shared.fetchTodayUsage()
