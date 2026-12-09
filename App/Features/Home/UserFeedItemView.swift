@@ -216,6 +216,11 @@ struct UserFeedItemView: View {
             ShareSheetLoaderView(item: item, cachedImage: loadedImage)
                 .presentationDetents([.medium, .large])
         }
+        .onChange(of: loadID) {
+            // Cards are reused across reloads (and may now show a different post), so the
+            // medal state seeded in init must be refreshed from the newly loaded item.
+            syncMedalState(with: item)
+        }
         .task(id: loadID) {
             let isFirstLoad = (loadedImage == nil)
             
@@ -243,6 +248,15 @@ struct UserFeedItemView: View {
         }
     }
     
+    private func syncMedalState(with item: FeedItem) {
+        goldCount = item.medalGold
+        silverCount = item.medalSilver
+        bronzeCount = item.medalBronze
+        goldSelected = item.didGiveGold
+        silverSelected = item.didGiveSilver
+        bronzeSelected = item.didGiveBronze
+    }
+
     private func sendAward(for type: AwardType) {
             Task {
                 do {
