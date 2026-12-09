@@ -33,6 +33,9 @@ struct ShareCardPreviewView: View {
     
     @Namespace private var namespace
     
+    /// Width / height of the Showcase card; matches the canvas and the export.
+    static let showcaseAspectRatio: CGFloat = 9.0 / 16.0
+
     private var canEditTemplateFive: Bool {
         currentPage == 4
     }
@@ -125,7 +128,10 @@ struct ShareCardPreviewView: View {
                                 showDrawingPicker = true
                             }
                         )
-                        .frame(height: cardHeight)
+                        // Drawings are 9:16, and the image/video export renders this card
+                        // at 9:16 too. Previewing it at the other cards' 2:3 left blurred
+                        // filler bars on both sides that the export didn't have.
+                        .frame(width: cardHeight * Self.showcaseAspectRatio, height: cardHeight)
                         .padding(.horizontal, horizontalPadding)
                         .padding(.vertical, verticalPadding)
                         .containerRelativeFrame(.horizontal)
@@ -347,7 +353,7 @@ struct ShareCardPreviewView: View {
         let finalCardWidth: CGFloat
         
         let ratio2_3: CGFloat = 2.0 / 3.0
-        let ratio9_16: CGFloat = 9.0 / 16.0
+        let ratio9_16: CGFloat = Self.showcaseAspectRatio
         
         if currentPage == 4 {
             let exportHeightFactor: CGFloat = 0.9
