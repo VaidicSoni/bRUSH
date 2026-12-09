@@ -386,7 +386,10 @@ struct ShareCardPreviewView: View {
             let image = captureCard()
             await MainActor.run {
                 if let image = image {
-                    self.shareItems = [ImageActivityItemSource(title: "Brush Share Card", image: image)]
+                    self.shareItems = [
+                        ImageActivityItemSource(title: "Brush Share Card", image: image),
+                        AppInviteActivityItemSource(username: userProfile?.displayName)
+                    ]
                     self.isSharing = true
                 }
             }
@@ -413,7 +416,7 @@ struct ShareCardPreviewView: View {
         ) { url in
             if let url = url {
                 DispatchQueue.main.async {
-                    self.shareItems = [url]
+                    self.shareItems = [url, AppInviteActivityItemSource(username: self.userProfile?.displayName)]
                     self.isSharing = true
                 }
             }
