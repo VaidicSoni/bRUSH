@@ -108,7 +108,7 @@ struct FriendsView: View {
                 .listStyle(.insetGrouped)
                 .scrollContentBackground(.visible)
                 .refreshable {
-                    await vm.refreshAllData()
+                    await vm.refreshAllData(reloadProfiles: true)
                 }
             }
             .navigationBarTitleDisplayMode(.large)
