@@ -9,7 +9,7 @@ struct DrawingView: View {
     var onSave: (Item) -> Void = { _ in }
     let prompt: String
     
-    @State private var pkCanvasView = PKCanvasView()
+    @State private var pkCanvasView = ZoomableCanvasView()
     @State private var streakManager = StreakManager()
     @Environment(\.dismiss) var dismiss
     @Environment(\.displayScale) var displayScale
@@ -27,6 +27,12 @@ struct DrawingView: View {
     @State private var customColor: Color = .white
     @State private var isThemePickerPresented = false
     @State private var isPromptPresented = true
+    @State private var isCanvasZoomed = false
+
+    // Small countdown shown above the canvas so it's clear the outline is a timer.
+    @State private var isTimerBadgeVisible = false
+    @State private var timerBadgeHideTask: Task<Void, Never>?
+    private static let timerBadgeDisplaySeconds: Double = 7
     
     private let totalTime: Double = 900
     @State private var timeRemaining: Double = 900
@@ -129,9 +135,17 @@ struct DrawingView: View {
                 .onAppear {
                     setupCanvas()
                     hasSubmitted = false
+                    revealTimerBadge()
                 }
                 .onDisappear {
                     timer.upstream.connect().cancel()
+                    timerBadgeHideTask?.cancel()
+                }
+                .onChange(of: isPromptPresented) { _, isPresented in
+                    if isPresented { revealTimerBadge() }
+                }
+                .onChange(of: isCanvasZoomed) { _, isZoomed in
+                    if isZoomed { hideTimerBadge() }
                 }
                 .onChange(of: customColor) { selectedTheme = .color(customColor) }
                 .onReceive(timer) { _ in
@@ -159,6 +173,11 @@ struct DrawingView: View {
                             }
                     }
                     
+                    ToolbarItem(placement: .principal) {
+                        timerBadge
+                    }
+                    .sharedBackgroundVisibility(.hidden)
+
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { showDoneAlert = true }
                             .confirmationDialog(
@@ -215,14 +234,65 @@ struct DrawingView: View {
                     .glassEffect(.regular.interactive())
                     .glassEffectID("redoButton", in: namespace)
                 }
+
+                if isCanvasZoomed {
+                    resetZoomButton(size: 44, font: .title3)
+                }
             }
         }
         .animation(.spring(response: 0.8, dampingFraction: 0.8), value: canRedo)
+        .animation(.spring(response: 0.5, dampingFraction: 0.8), value: isCanvasZoomed)
+    }
+
+    private func resetZoomButton(size: CGFloat, font: Font) -> some View {
+        Button {
+            pkCanvasView.resetZoom(animated: true)
+        } label: {
+            Image(systemName: "minus.magnifyingglass")
+        }
+        .font(font)
+        .frame(width: size, height: size)
+        .glassEffect(.regular.interactive())
+        .glassEffectID("resetZoomButton", in: namespace)
+        .accessibilityLabel("Reset canvas zoom")
+        .transition(.scale.combined(with: .opacity))
+    }
+
+    /// Time left, tinted like the outline so the two read as the same timer.
+    private var timerBadge: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "timer")
+                .foregroundStyle(timerColor)
+            Text(formattedTimeRemaining)
+                .monospacedDigit()
+                .contentTransition(.numericText(countsDown: true))
+                .animation(.default, value: timeRemaining)
+        }
+        .font(.subheadline.weight(.semibold))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .glassEffect(.regular)
+        .opacity(isTimerBadgeVisible ? 1 : 0)
+        .scaleEffect(isTimerBadgeVisible ? 1 : 0.9)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Time left: \(formattedTimeRemaining)")
+        .accessibilityHidden(!isTimerBadgeVisible)
+    }
+
+    private var formattedTimeRemaining: String {
+        let seconds = max(0, Int(timeRemaining))
+        return String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 
     private var canvasView: some View {
         ZStack(alignment: .top) {
-            PKCanvas(canvasView: $pkCanvasView, onDrawingChanged: updateUndoRedoState)
+            PKCanvas(
+                canvasView: $pkCanvasView,
+                background: canvasBackgroundFill,
+                onDrawingChanged: updateUndoRedoState,
+                onZoomChanged: { isCanvasZoomed = $0 }
+            )
             
             HStack {
                 if UIDevice.current.userInterfaceIdiom == .phone {
@@ -276,6 +346,10 @@ struct DrawingView: View {
                     .popover(isPresented: $isPromptPresented, arrowEdge: .top) {
                         promptView
                     }
+
+                    if isCanvasZoomed {
+                        resetZoomButton(size: 54, font: .title)
+                    }
                     
                     Spacer()
                     
@@ -297,8 +371,8 @@ struct DrawingView: View {
             .padding(.top, 16)
             .padding(.horizontal, 16)
         }
-        .background(canvasBackground)
         .cornerRadius(34)
+        .animation(.spring(response: 0.5, dampingFraction: 0.8), value: isCanvasZoomed)
         .onTapGesture {
             if isPromptPresented {
                 isPromptPresented = false
@@ -382,24 +456,34 @@ struct DrawingView: View {
         }
     }
     
-    @ViewBuilder
-    private var canvasBackground: some View {
-        ZStack {
-            switch selectedTheme {
-            case .color(let color):
-                color
-            case .texture:
-                Color.white
-            }
-
-            if case .texture(let name) = selectedTheme {
-                if UIImage(named: name) != nil {
-                    Image(name)
-                        .resizable()
-                        .scaledToFill()
-                }
-            }
+    /// Drawn inside the zoomable canvas so textures scale with the strokes.
+    private var canvasBackgroundFill: CanvasBackgroundFill {
+        switch selectedTheme {
+        case .color(let color):
+            return .color(color.toUIColor())
+        case .texture(let name):
+            guard let image = UIImage(named: name) else { return .color(.white) }
+            return .image(image)
         }
+    }
+
+    // MARK: - Timer badge
+
+    /// Shows the countdown for a few seconds, then fades it out. Never shown while zoomed.
+    private func revealTimerBadge() {
+        guard !isCanvasZoomed, !hasSubmitted else { return }
+        timerBadgeHideTask?.cancel()
+        withAnimation(.easeOut(duration: 0.35)) { isTimerBadgeVisible = true }
+        timerBadgeHideTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(Self.timerBadgeDisplaySeconds))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 1.2)) { isTimerBadgeVisible = false }
+        }
+    }
+
+    private func hideTimerBadge() {
+        timerBadgeHideTask?.cancel()
+        withAnimation(.easeOut(duration: 0.25)) { isTimerBadgeVisible = false }
     }
     
     // MARK: - Functions
@@ -421,6 +505,8 @@ struct DrawingView: View {
         guard !hasSubmitted else { return }
         hasSubmitted = true
         timer.upstream.connect().cancel()
+        hideTimerBadge()
+        pkCanvasView.resetZoom(animated: false)
 
         saveDrawingLocallyAndUpload()
 
@@ -479,7 +565,8 @@ struct DrawingView: View {
     }
     
     private func createCompositeImage() -> UIImage {
-        let canvasBounds = pkCanvasView.bounds
+        // The page rect in drawing coordinates; `bounds` shifts with zoom and scroll.
+        let canvasBounds = pkCanvasView.canvasRect
         let renderer = UIGraphicsImageRenderer(size: canvasBounds.size)
         
         return renderer.image { context in
