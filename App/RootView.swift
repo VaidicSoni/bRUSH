@@ -27,6 +27,18 @@ struct RootView: View {
             }
         }
         .task(id: ageCheckAttempt) {
+            #if DEBUG && targetEnvironment(simulator)
+            // The Simulator often has no Apple Account with a declared age, and
+            // a "Don't Share" answer is remembered by the system, so the gate
+            // can't be passed while developing. Debug Simulator builds skip it;
+            // Release builds and real devices always run the check. Set the
+            // SKIP_AGE_GATE environment variable to 0 in the scheme to test
+            // the real gate in the Simulator.
+            if ProcessInfo.processInfo.environment["SKIP_AGE_GATE"] != "0" {
+                ageGate.allowForDevelopment()
+                return
+            }
+            #endif
             await ageGate.verify { minimumAge in
                 try await requestAgeRange(ageGates: minimumAge)
             }
