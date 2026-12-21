@@ -36,6 +36,13 @@ final class AgeGate {
         }
     }
 
+    #if DEBUG
+    /// Lets Debug Simulator builds skip the check. See `RootView`.
+    func allowForDevelopment() {
+        status = .allowed
+    }
+    #endif
+
     static func status(forLowerBound lowerBound: Int?, upperBound: Int?) -> Status {
         if let upperBound, upperBound < minimumAge {
             return .blocked
